@@ -35,7 +35,8 @@ on:
     #   "15 * * * *"     → 每小时第15分钟 / minute 15 every hour
     #   "30 0-14 * * *"  → 北京时间 8:00-22:00 每小时第30分钟 / Beijing 8am-10pm
     #
-    - cron: "33 * * * *"
+    # 北京时间（UTC+8）：09:17、13:17、18:17、21:17；GitHub cron 使用 UTC。
+    - cron: "17 1,5,10,13 * * *"
 
   workflow_dispatch:
 
@@ -168,6 +169,17 @@ jobs:
           S3_REGION: ${{ secrets.S3_REGION }}
           GITHUB_ACTIONS: true
         run: uv run python -m trendradar
+
+      # 保存本次 HTML 简报，方便在 Actions 运行记录中查看和下载。
+      # GitHub Actions 的运行环境是临时的；长期历史数据仍建议配置 S3/R2 远程存储。
+      - name: Upload HTML report artifact
+        if: success() && hashFiles('index.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trendradar-report-${{ github.run_number }}
+          path: index.html
+          if-no-files-found: warn
+          retention-days: 7
 
       # --------------------------------------------------------------------------------
       # ☁️ CLOUDFLARE PAGES DEPLOY / 部署到 Cloudflare Pages（可选）
