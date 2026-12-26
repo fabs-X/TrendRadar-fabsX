@@ -1,0 +1,73 @@
+name: Publish Hot News Report
+
+on:
+  # 每次 Get Hot News 成功完成后，自动发布该次生成的 HTML 报告。
+  workflow_run:
+    workflows: ["Get Hot News"]
+    types: [completed]
+    branches: [master]
+
+  # 首次部署或补发历史报告时，可手动指定已有的采集运行记录。
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Get Hot News 的 Run ID，例如 51927867471"
+        required: true
+        type: string
+      source_run_number:
+        description: "对应的 Run number，例如 1（不是 Run ID）"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    env:
+      SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+      SOURCE_RUN_NUMBER: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_number || inputs.source_run_number }}
+
+    steps:
+      - name: Download HTML report from Get Hot News
+        uses: actions/download-artifact@v4
+        with:
+          name: trendradar-report-${{ env.SOURCE_RUN_NUMBER }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          path: site
+
+      - name: Verify report
+        run: |
+          if [ ! -s site/index.html ]; then
+            echo "HTML report index.html was not found in the source run artifact."
+            exit 1
+          fi
+          echo "Report ready: $(du -h site/index.html | cut -f1)"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
